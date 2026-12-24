@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:centrkrasok/cart/cart_local_store.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:centrkrasok/common/call_recording_service.dart';
+import 'package:centrkrasok/common/call_recorder_button.dart';
 
 enum AppBottomTab { profile, scanner, mic, catalog, cart }
 
@@ -22,7 +24,7 @@ class AppBottomNavBar extends StatelessWidget {
       case AppBottomTab.scanner:
         Navigator.of(context).pushReplacementNamed('/scanner');
       case AppBottomTab.mic:
-        break; // заглушка
+        RecordingControls.toggleForActiveCart(context);
       case AppBottomTab.catalog:
         Navigator.of(context).pushReplacementNamed('/products-list');
       case AppBottomTab.cart:
@@ -73,16 +75,24 @@ class AppBottomNavBar extends StatelessWidget {
                 selected: currentTab == AppBottomTab.scanner,
                 onTap: () => _goTo(context, AppBottomTab.scanner),
               ),
-              // 3. Микрофон — центральная зелёная кнопка
-              GestureDetector(
-                onTap: () {},
-                child: Container(
-                  width: 48, height: 48,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFF4CAF50),
-                    shape: BoxShape.circle,
+              // 3. Микрофон — старт записи разговора для текущей корзины /
+              // остановка (в том числе записи, начатой кнопкой или анкетой).
+              ValueListenableBuilder<bool>(
+                valueListenable: CallRecordingService.instance.isRecording,
+                builder: (context, isRecording, _) => GestureDetector(
+                  onTap: () => RecordingControls.toggleForActiveCart(context),
+                  child: Container(
+                    width: 48, height: 48,
+                    decoration: BoxDecoration(
+                      color: isRecording ? Colors.red : const Color(0xFF4CAF50),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      isRecording ? Icons.stop : Icons.mic,
+                      color: Colors.white,
+                      size: 24,
+                    ),
                   ),
-                  child: const Icon(Icons.mic, color: Colors.white, size: 24),
                 ),
               ),
               // 4. Каталог

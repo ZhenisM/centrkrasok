@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:centrkrasok/bitrix/bitrix_service.dart';
+import 'package:centrkrasok/common/call_recording_service.dart';
 
 /// Одна отложенная задача — все данные анкеты "Некачественный лид".
 ///
@@ -22,6 +23,8 @@ class PendingBadLeadJob {
   final List<String> psychotype;
   final List<String> failReasons;
   final String? managerName;
+  /// ID консультации 4sell (запись разговора) — уходит в ORIGIN_ID лида.
+  final String? communicationId;
   final DateTime createdAt;
 
   PendingBadLeadJob({
@@ -35,6 +38,7 @@ class PendingBadLeadJob {
     required this.psychotype,
     required this.failReasons,
     required this.managerName,
+    this.communicationId,
     required this.createdAt,
   });
 
@@ -49,6 +53,7 @@ class PendingBadLeadJob {
         'psychotype': psychotype,
         'failReasons': failReasons,
         'managerName': managerName,
+        'communicationId': communicationId,
         'createdAt': createdAt.toIso8601String(),
       };
 
@@ -63,6 +68,7 @@ class PendingBadLeadJob {
         psychotype: (json['psychotype'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? const [],
         failReasons: (json['failReasons'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? const [],
         managerName: json['managerName'] as String?,
+        communicationId: json['communicationId'] as String?,
         createdAt: DateTime.parse(json['createdAt'] as String),
       );
 }
@@ -147,8 +153,16 @@ class BadLeadQueue {
         psychotype: job.psychotype,
         failReasons: job.failReasons,
         managerId: managerId,
+        communicationId: job.communicationId,
       );
       debugPrint('BadLeadQueue: некачественный лид $leadId создан');
+      if (job.communicationId != null) {
+        await CallRecordingService.instance.onLeadCreated(
+          leadId: leadId,
+          kind: 'bad_lead',
+          sessionId: job.communicationId,
+        );
+      }
 
       _queue.removeAt(0);
       await _persist();

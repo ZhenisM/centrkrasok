@@ -119,9 +119,19 @@ const Map<String, String> failReasonOptions = {
 /// Статус "Некачественный лид" (системное STATUS_ID).
 const String badLeadStatusId = 'JUNK';
 
+/// Статус лида из «Анкеты лида» — «Качественный лид» (успешная финальная
+/// стадия, системный STATUS_ID = CONVERTED), как у лидов из анкеты №125 на
+/// сайте и в offlinesvet. Без него Bitrix ставит первую стадию «ЛИД зашел в
+/// салон», и лид остаётся незакрытым. Сделку это не создаёт.
+const String qualityLeadStatusId = 'CONVERTED';
+
 /// Источник лида "Приложение Краски" (системное SOURCE_ID, сверено через
 /// crm.status.list). У offlinesvet — "Приложение Svet" (UC_SY64LH).
 const String appSourceId = 'UC_PLMEMT';
+
+/// ORIGINATOR_ID лида, созданного во время записи: в паре с ORIGIN_ID =
+/// ID консультации связывает лид с записью в 4sell (как в offlinesvet).
+const String fourSellOriginatorId = '4sell';
 
 /// Исключение — нет подключения к интернету. Отдельный тип, чтобы UI
 /// мог показать именно "Нет интернета", а не общую ошибку сети.
@@ -247,6 +257,8 @@ class BitrixService {
     required String name,
     String lastName = '',
     required String phone,
+    int? managerId,
+    Map<String, dynamic>? extraFields,
   }) async {
     await _requireInternet();
 
@@ -260,6 +272,10 @@ class BitrixService {
             'PHONE': [
               {'VALUE': phone, 'VALUE_TYPE': 'WORK'},
             ],
+            // Без этого поля ответственным за контакт становится владелец вебхука.
+            if (managerId != null) 'ASSIGNED_BY_ID': managerId,
+            // Доп. поля анкеты: e-mail, дата рождения, ИИН.
+            ...?extraFields,
           },
         },
       );
@@ -365,6 +381,9 @@ class BitrixService {
     String comment = '',
     String sourceId = defaultSourceId,
     int? managerId,
+    String? title,
+    String? communicationId,
+    Map<String, dynamic>? extraFields,
   }) async {
     await _requireInternet();
 
@@ -373,10 +392,13 @@ class BitrixService {
         '$_bitrixWebhookUrl/crm.lead.add.json',
         data: {
           'fields': {
-            'TITLE': 'Новый клиент (приложение): $name',
+            'TITLE': (title != null && title.trim().isNotEmpty)
+                ? title.trim()
+                : 'Новый клиент (приложение): $name',
             // Без явного SOURCE_ID Bitrix ставит первый по сортировке
             // источник ("Витрина").
             'SOURCE_ID': appSourceId,
+            'STATUS_ID': qualityLeadStatusId,
             'NAME': name,
             'PHONE': [
               {'VALUE': phone, 'VALUE_TYPE': 'WORK'},
@@ -388,6 +410,15 @@ class BitrixService {
             // Без этого ответственным становится владелец вебхука, а не
             // менеджер, который создал лид в приложении.
             if (managerId != null) 'ASSIGNED_BY_ID': managerId,
+            // Связка с записью в 4sell: ORIGIN_ID = ID консультации.
+            // Стандартные поля Bitrix для ID из внешней системы.
+            if (communicationId != null) ...{
+              'ORIGINATOR_ID': fourSellOriginatorId,
+              'ORIGIN_ID': communicationId,
+            },
+            // Поля анкеты (CRM-форма №125 «ЛИД-Анкета краски»). Источник
+            // из анкеты заменяет источник по умолчанию.
+            ...?extraFields,
           },
         },
       );
@@ -417,6 +448,7 @@ class BitrixService {
     List<String> psychotype = const [],
     List<String> failReasons = const [],
     int? managerId,
+    String? communicationId,
   }) async {
     await _requireInternet();
 
@@ -441,6 +473,11 @@ class BitrixService {
             if (age != null) _ageFieldCode: age,
             if (psychotype.isNotEmpty) _psychotypeFieldCode: psychotype,
             if (failReasons.isNotEmpty) _failReasonFieldCode: failReasons,
+            // Связка с записью в 4sell: ORIGIN_ID = ID консультации.
+            if (communicationId != null) ...{
+              'ORIGINATOR_ID': fourSellOriginatorId,
+              'ORIGIN_ID': communicationId,
+            },
           },
         },
       );

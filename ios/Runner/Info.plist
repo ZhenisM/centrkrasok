@@ -51,5 +51,7 @@
 	<false/>
 	<key>NSCameraUsageDescription</key>
 	<string>Используется для сканирования штрихкода товара</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Используется для записи разговора с клиентом</string>
 </dict>
 </plist>

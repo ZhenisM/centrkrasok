@@ -1,5 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:centrkrasok/common/call_recording_service.dart';
+import 'package:centrkrasok/recording/recording_stage_aware.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:centrkrasok/bitrix/bitrix_service.dart' show NoInternetException;
 import 'package:centrkrasok/cart/cart_api_service.dart';
@@ -32,7 +34,12 @@ class CartScreen extends StatefulWidget {
   State<CartScreen> createState() => _CartScreenState();
 }
 
-class _CartScreenState extends State<CartScreen> {
+class _CartScreenState extends State<CartScreen>
+    with RecordingStageAware<CartScreen> {
+  /// Этап консультации 4sell для этого экрана.
+  @override
+  String get recordingStage => CallRecordingService.stageCart;
+
   final _cartApiService = CartApiService(dio: Dio());
 
   int? _managerId;
@@ -672,6 +679,8 @@ class _CartScreenState extends State<CartScreen> {
                             selected: isSelected,
                             onTap: () async {
                               await CartLocalStore.setCurrent(cart.id);
+                              // Идёт запись — другая корзина = другой клиент.
+                              await CallRecordingService.instance.onActiveCartChanged(cart.id);
                               setState(() => _current = cart);
                               _refreshTint();
                               if (ctx.mounted) Navigator.pop(ctx);

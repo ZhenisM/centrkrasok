@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:centrkrasok/common/call_recording_service.dart';
 import 'package:dio/dio.dart';
 import 'package:centrkrasok/bitrix/bitrix_service.dart';
 import 'package:centrkrasok/customer/customer.dart';
@@ -153,6 +154,8 @@ class _ContactSearchViewState extends State<_ContactSearchView> {
         ),
         makeCurrent: true,
       );
+      // Идёт запись разговора — привязываем её к корзине этого клиента.
+      await CallRecordingService.instance.onActiveCartChanged(basketId);
 
       if (!mounted) return;
       Navigator.of(context).pop(true);
@@ -324,6 +327,8 @@ class _CompanySearchViewState extends State<_CompanySearchView> {
         ),
         makeCurrent: true,
       );
+      // Идёт запись разговора — привязываем её к корзине этого клиента.
+      await CallRecordingService.instance.onActiveCartChanged(basketId);
 
       if (!mounted) return;
       Navigator.of(context).pop(true);

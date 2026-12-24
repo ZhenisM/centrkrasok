@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:centrkrasok/common/call_recording_service.dart';
+import 'package:centrkrasok/recording/recording_stage_aware.dart';
 import 'package:centrkrasok/checkout/order_service.dart';
 import 'package:centrkrasok/checkout/order_success_screen.dart';
 
@@ -22,7 +24,12 @@ class CheckoutScreen extends StatefulWidget {
   State<CheckoutScreen> createState() => _CheckoutScreenState();
 }
 
-class _CheckoutScreenState extends State<CheckoutScreen> {
+class _CheckoutScreenState extends State<CheckoutScreen>
+    with RecordingStageAware<CheckoutScreen> {
+  /// Этап консультации 4sell для этого экрана.
+  @override
+  String get recordingStage => CallRecordingService.stageCheckout;
+
   final _service = OrderService(dio: Dio());
   OrderForm? _form;
   String? _error;
@@ -151,6 +158,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         values: payload,
         comment: _commentCtrl.text.trim(),
       );
+      // Заказ оформлен — разговор по этой корзине закончен: запись
+      // останавливается (если она относится к этой корзине).
+      unawaited(CallRecordingService.instance.onOrderCreated(
+        cartId: widget.basketId,
+        orderId: order.orderId.toString(),
+      ));
       if (!mounted) return;
       await Navigator.of(context).pushReplacement(
         MaterialPageRoute(builder: (_) => OrderSuccessScreen(order: order)),

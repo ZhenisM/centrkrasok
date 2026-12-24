@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:centrkrasok/common/call_recording_service.dart';
+import 'package:centrkrasok/recording/recording_stage_aware.dart';
 import 'package:dio/dio.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
@@ -33,7 +35,12 @@ class CategoryScreen extends StatefulWidget {
   State<CategoryScreen> createState() => _CategoryScreenState();
 }
 
-class _CategoryScreenState extends State<CategoryScreen> {
+class _CategoryScreenState extends State<CategoryScreen>
+    with RecordingStageAware<CategoryScreen> {
+  /// Этап консультации 4sell для этого экрана.
+  @override
+  String get recordingStage => CallRecordingService.stageCatalog;
+
   final _repository = ProductsRepository(dio: Dio());
   final _scrollController = ScrollController();
 

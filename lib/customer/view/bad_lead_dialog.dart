@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:centrkrasok/bitrix/bitrix_service.dart';
 import 'package:centrkrasok/customer/customer.dart';
 import 'package:centrkrasok/customer/bad_lead_queue.dart';
+import 'package:centrkrasok/common/call_recording_service.dart';
 
 Future<bool?> showBadLeadDialog(BuildContext context) {
   return showModalBottomSheet<bool>(
@@ -30,15 +31,38 @@ class _BadLeadSheetState extends State<BadLeadSheet> {
   final Set<String> _whoWasWith = {};
   String? _gender;
   String? _age;
-  final Set<String> _psychotype = {};
+  String? _psychotype;
   final Set<String> _failReasons = {};
 
   bool _loading = false;
   String? _error;
 
+  /// true — запись разговора начала именно эта форма (автостарт).
+  bool _ownsRecording = false;
+  /// Лид отправлен — запись уже остановлена с причиной bad_lead.
+  bool _submitted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Запись разговора стартует сама при открытии формы (как в «Свете»),
+    // если её ещё не включили кнопкой «Записать разговор».
+    CallRecordingService.instance.startForLeadForm(badLead: true).then((started) {
+      _ownsRecording = started;
+      // Форму могли закрыть раньше, чем стартовал микрофон.
+      if (started && !mounted && !_submitted) {
+        CallRecordingService.instance.stop(reason: 'lead_form_closed');
+      }
+    });
+  }
 
   @override
   void dispose() {
+    // Закрыли форму без отправки, а запись начала сама форма — разговора
+    // не было, останавливаем. Начатую кнопкой — не трогаем.
+    if (_ownsRecording && !_submitted) {
+      CallRecordingService.instance.stop(reason: 'lead_form_closed');
+    }
     _titleController.dispose();
     _commentController.dispose();
     super.dispose();
@@ -49,7 +73,7 @@ class _BadLeadSheetState extends State<BadLeadSheet> {
       (_peopleCount == peopleCountAloneId || _whoWasWith.isNotEmpty) &&
       _gender != null &&
       _age != null &&
-      _psychotype.isNotEmpty &&
+      _psychotype != null &&
       _failReasons.isNotEmpty;
 
   /// Отправка не ждёт сеть: задача мгновенно ложится в фоновую очередь
@@ -62,6 +86,12 @@ class _BadLeadSheetState extends State<BadLeadSheet> {
       final managerName = await CustomerStorage.currentManagerName();
       final title = _titleController.text.trim();
 
+      // Разговор закончен: останавливаем запись, ID консультации уходит в
+      // ORIGIN_ID лида (связь с записью в 4sell).
+      _submitted = true;
+      final sessionId = CallRecordingService.instance.currentCommunicationId;
+      await CallRecordingService.instance.stop(reason: 'bad_lead');
+
       await BadLeadQueue.instance.enqueue(PendingBadLeadJob(
         id: '${DateTime.now().microsecondsSinceEpoch}',
         title: title.isNotEmpty ? title : null,
@@ -70,9 +100,10 @@ class _BadLeadSheetState extends State<BadLeadSheet> {
         whoWasWith: _whoWasWith.toList(),
         gender: _gender,
         age: _age,
-        psychotype: _psychotype.toList(),
+        psychotype: [?_psychotype],
         failReasons: _failReasons.toList(),
         managerName: managerName,
+        communicationId: sessionId,
         createdAt: DateTime.now(),
       ));
 
@@ -186,12 +217,11 @@ class _BadLeadSheetState extends State<BadLeadSheet> {
 
                 const SizedBox(height: 16),
                 _SectionTitle('Психотип клиента'),
-                _MultiChoiceChips(
+                // Один вариант — как в форме на сайте и в справочнике 4sell.
+                _SingleChoiceChips(
                   options: psychotypeOptions,
-                  values: _psychotype,
-                  onToggle: (id) => setState(() {
-                    if (!_psychotype.add(id)) _psychotype.remove(id);
-                  }),
+                  value: _psychotype,
+                  onChanged: (v) => setState(() => _psychotype = v),
                 ),
 
                 const SizedBox(height: 16),

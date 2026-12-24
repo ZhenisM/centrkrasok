@@ -6,6 +6,7 @@ import 'package:centrkrasok/customer/view/search_customer_screen.dart';
 import 'package:centrkrasok/customer/view/bad_lead_dialog.dart';
 import 'package:centrkrasok/customer/view/potential_project_screen.dart';
 import 'package:centrkrasok/cart/cart_local_store.dart';
+import 'package:centrkrasok/common/call_recorder_button.dart';
 import 'package:centrkrasok/repositories/products/catalog_sync_service.dart';
 
 class MainScreen extends StatefulWidget {
@@ -253,6 +254,12 @@ class _MainScreenState extends State<MainScreen> {
                 ),
               ),
             ),
+            const SizedBox(height: 12),
+
+            // Запись разговора: можно начать кнопкой заранее, а если не
+            // начали — она стартует сама при открытии «Анкеты лида» /
+            // «Некачественного лида» и прикрепится к созданному лиду.
+            const CallRecorderButton(),
           ],
         ),
       ),

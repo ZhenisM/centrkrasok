@@ -3,6 +3,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:centrkrasok/catalog/category/view/category_screen.dart';
 import 'package:centrkrasok/catalog/widgets/category_thumbnail.dart';
 import 'package:centrkrasok/repositories/products/products.dart';
+import 'package:centrkrasok/recording/diag_screen.dart';
 
 class MenuScreen extends StatelessWidget {
   final List<Section> sections;
@@ -134,6 +135,18 @@ class MenuScreen extends StatelessWidget {
             svgAsset: 'assets/icons/compare.svg',
             label: 'Сравнение',
             onTap: () => _goTo(context, '/compare'),
+          ),
+
+          _divider(),
+          // Журнал совместного теста с 4sell (запись консультаций).
+          _MenuItem(
+            icon: Icons.bug_report_outlined,
+            label: 'Диагностика 4sell',
+            onTap: () {
+              final nav = Navigator.of(context);
+              nav.pop();
+              nav.push(MaterialPageRoute(builder: (_) => const FsDiagScreen()));
+            },
           ),
 
           const SizedBox(height: 16),

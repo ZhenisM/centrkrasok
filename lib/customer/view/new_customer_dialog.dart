@@ -9,6 +9,13 @@ import 'package:centrkrasok/cart/cart_api_service.dart';
 import 'package:centrkrasok/cart/cart_local_store.dart';
 import 'package:centrkrasok/cart/models/cart_model.dart';
 import 'package:centrkrasok/common/kz_phone.dart';
+import 'package:centrkrasok/common/call_recording_service.dart';
+import 'package:centrkrasok/customer/lead_form/paint_form_model.dart';
+import 'package:centrkrasok/customer/lead_form/paint_form_schema.dart';
+import 'package:centrkrasok/customer/lead_form/paint_form_section.dart';
+import 'package:centrkrasok/recording/assist_overlay.dart';
+import 'package:centrkrasok/recording/foursell_fields.dart';
+import 'package:centrkrasok/recording/lead_form_recording_bridge.dart';
 
 /// Результат: true — лид создан; String — номер телефона: такой контакт
 /// уже есть в Bitrix24, нужно открыть «Поиск клиента» с этим номером
@@ -37,12 +44,34 @@ class _NewCustomerSheetState extends State<NewCustomerSheet> {
   final _nameController   = TextEditingController();
   final _phoneController  = TextEditingController();
   final _commentController = TextEditingController();
+  /// Полная анкета (как CRM-форма №125 «ЛИД-Анкета краски» на сайте).
+  final _form = PaintFormData();
+
+  /// Изменения полей и этап анкеты → в консультацию 4sell; принятые
+  /// предложения 4sell → обратно в анкету.
+  late final LeadFormRecordingBridge _recBridge = LeadFormRecordingBridge(
+    data: _form,
+    extra: () => FsExtra(
+      name: _nameController.text,
+      phone: KzPhone.isComplete(_phoneController.text)
+          ? KzPhone.e164(_phoneController.text)
+          : _phoneController.text,
+      designer: _type == CustomerType.designer,
+      setName: (v) => _nameController.text = v,
+      setPhone: (v) {
+        final digits = KzPhone.national(v);
+        _phoneController.text = digits.length == 10 ? KzPhone.format(digits) : v;
+      },
+      setDesigner: (d) {
+        if (mounted) setState(() => _type = d ? CustomerType.designer : CustomerType.client);
+      },
+    ),
+  );
 
   final _bitrixService  = BitrixService(dio: Dio());
   final _cartApiService = CartApiService(dio: Dio());
 
   CustomerType _type     = CustomerType.client;
-  String       _sourceId = defaultSourceId;
   bool         _loading  = false;
   String?      _error;
 
@@ -53,10 +82,26 @@ class _NewCustomerSheetState extends State<NewCustomerSheet> {
   String? _checkedPhone;   // номер, который уже проверили (чтобы не спрашивать дважды)
   bool _checkingPhone = false;
 
+  /// true — запись начала именно эта анкета (автостарт при открытии).
+  bool _ownsRecording = false;
+  /// true — разговор продолжается (лид создан или клиент уже есть в
+  /// Битрикс24): при закрытии анкеты запись не останавливаем.
+  bool _recordingHandedOff = false;
+
   @override
   void initState() {
     super.initState();
     _phoneController.addListener(_onPhoneChanged);
+    // Запись разговора стартует сама при открытии анкеты (если её ещё не
+    // включили кнопкой «Записать разговор»).
+    CallRecordingService.instance.startForLeadForm().then((started) {
+      _ownsRecording = started;
+      if (mounted) _recBridge.start();
+      // Анкету могли закрыть раньше, чем стартовал микрофон.
+      if (started && !mounted && !_recordingHandedOff) {
+        CallRecordingService.instance.stop(reason: 'lead_form_closed');
+      }
+    });
   }
 
   void _onPhoneChanged() {
@@ -108,11 +153,21 @@ class _NewCustomerSheetState extends State<NewCustomerSheet> {
         ],
       ),
     );
+    // Разговор с существующим клиентом продолжается — запись идёт дальше,
+    // корзину привяжет экран поиска клиента.
+    _recordingHandedOff = true;
     if (mounted) Navigator.of(context).pop(phone);
   }
 
   @override
   void dispose() {
+    _recBridge.dispose();
+    // Закрыли анкету, не отправив, а запись запустила сама анкета —
+    // разговора не было, останавливаем. Начатую кнопкой — не трогаем.
+    if (_ownsRecording && !_recordingHandedOff) {
+      CallRecordingService.instance.stop(reason: 'lead_form_closed');
+    }
+    _form.dispose();
     _phoneDebounce?.cancel();
     _phoneController.removeListener(_onPhoneChanged);
     _nameController.dispose();
@@ -123,6 +178,11 @@ class _NewCustomerSheetState extends State<NewCustomerSheet> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    final formError = _form.validate();
+    if (formError != null) {
+      setState(() => _error = formError);
+      return;
+    }
 
     setState(() { _loading = true; _error = null; _existingMatches = null; });
 
@@ -138,23 +198,49 @@ class _NewCustomerSheetState extends State<NewCustomerSheet> {
         return;
       }
 
-      final contactId = await _bitrixService.createContact(name: name, phone: phone);
       // Ответственный — менеджер, авторизованный в приложении. user_id
       // из prons.kz не совпадает с ID в Bitrix24, поэтому ищем по ФИО.
+      // Ищем до создания контакта: и контакт, и лид — на него.
       final managerName = await CustomerStorage.currentManagerName();
       final managerId = managerName != null
           ? await _bitrixService.findUserIdByName(managerName)
           : null;
+      final contactId = await _bitrixService.createContact(
+        name: name,
+        phone: phone,
+        managerId: managerId,
+        extraFields: _form.contactFields(),
+      );
 
+      // «Ответственный менеджер» (список фамилий в лиде) — на сайте менеджер
+      // выбирал себя на шаге 2; здесь — авторизованный менеджер автоматически.
+      final responsibleId = pfResponsibleId(managerName);
+      final communicationId = CallRecordingService.instance.currentCommunicationId;
       final leadId = await _bitrixService.createLead(
         contactId: contactId,
         name: name,
         phone: phone,
         type: _type,
         comment: _commentController.text.trim(),
-        sourceId: _sourceId,
         managerId: managerId,
+        title: _form.leadTitle,
+        communicationId: communicationId,
+        extraFields: {
+          ..._form.leadFields(),
+          if (responsibleId != null) PfF.responsible: [responsibleId],
+        },
       );
+      _recordingHandedOff = true;
+
+      // Запись НЕ останавливается: разговор пишется дальше — до оформления
+      // заказа или остановки кнопкой. Связь лида с записью — ORIGIN_ID.
+      if (communicationId != null) {
+        unawaited(CallRecordingService.instance.onLeadCreated(
+          leadId: leadId,
+          contactId: contactId,
+          sessionId: communicationId,
+        ));
+      }
 
       final customer = Customer(
         contactId: contactId,
@@ -174,6 +260,8 @@ class _NewCustomerSheetState extends State<NewCustomerSheet> {
   }
 
   Future<void> _selectExisting(CustomerSearchResult match) async {
+    // Разговор с существующим клиентом продолжается — запись идёт дальше.
+    _recordingHandedOff = true;
     setState(() { _loading = true; _error = null; });
     final customer = Customer(
       contactId: match.contactId,
@@ -212,6 +300,9 @@ class _NewCustomerSheetState extends State<NewCustomerSheet> {
       ),
       makeCurrent: true,
     );
+    // Идёт запись — привязываем её к корзине нового клиента (анкета
+    // переносится в эту корзину).
+    await CallRecordingService.instance.onActiveCartChanged(basketId);
 
     if (!mounted) return;
     Navigator.of(context).pop(true);
@@ -256,12 +347,22 @@ class _NewCustomerSheetState extends State<NewCustomerSheet> {
             ),
           ),
 
-          // Заголовок
-          const Text(
-            'Анкета лида',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+          // Заголовок и кнопка закрытия
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Анкета лида',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                ),
+              ),
+              _closeButton(),
+            ],
           ),
           const SizedBox(height: 20),
+
+          // Предложения и подсказки 4sell по ходу разговора.
+          const FsAssistPanel(),
 
           // Имя
           _WhiteInput(
@@ -320,33 +421,9 @@ class _NewCustomerSheetState extends State<NewCustomerSheet> {
           ),
           const SizedBox(height: 16),
 
-          // Источник
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(28),
-            ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButtonFormField<String>(
-                value: _sourceId,
-                decoration: const InputDecoration(
-                  labelText: 'Источник (необязательно)',
-                  border: InputBorder.none,
-                  isDense: true,
-                  contentPadding: EdgeInsets.symmetric(vertical: 14),
-                ),
-                isExpanded: true,
-                items: leadSources.entries
-                    .map((e) => DropdownMenuItem(
-                          value: e.key,
-                          child: Text(e.value, overflow: TextOverflow.ellipsis),
-                        ))
-                    .toList(),
-                onChanged: (v) => setState(() => _sourceId = v ?? defaultSourceId),
-              ),
-            ),
-          ),
+          // Полная анкета: что красим, материалы, помещения, квадратура,
+          // стадия ремонта, возраст, психотип, источник и т.д.
+          PaintFormSection(data: _form),
           const SizedBox(height: 10),
 
           // Комментарий
@@ -393,6 +470,26 @@ class _NewCustomerSheetState extends State<NewCustomerSheet> {
       ),
     );
   }
+
+  /// Крестик в круге: закрыть анкету. Запись разговора, начатая анкетой,
+  /// при этом останавливается (см. dispose), лид не создаётся.
+  Widget _closeButton() => Tooltip(
+        message: 'Закрыть анкету',
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: _loading ? null : () => Navigator.of(context).maybePop(),
+          child: Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.black26),
+            ),
+            child: const Icon(Icons.close, size: 20, color: Colors.black54),
+          ),
+        ),
+      );
 
   // -------------------------------------------------------
   // Найден существующий клиент

@@ -5,6 +5,11 @@ import 'package:centrkrasok/repositories/products/local_db.dart';
 import 'package:centrkrasok/catalog/compare/compare_store.dart';
 import 'package:centrkrasok/customer/bad_lead_queue.dart';
 import 'package:centrkrasok/cart/cart_local_store.dart';
+import 'package:centrkrasok/recording/recording_upload_queue.dart';
+import 'package:centrkrasok/common/call_recording_service.dart';
+import 'package:centrkrasok/recording/recording_stage_aware.dart';
+import 'package:centrkrasok/recording/assist_overlay.dart';
+import 'package:centrkrasok/recording/diag_log.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -21,6 +26,13 @@ void main() async {
   // Некачественные лиды, не доехавшие до Bitrix в прошлый запуск.
   BadLeadQueue.instance.restore();
 
+  // Неотправленное в 4sell с прошлого запуска; затем закрываем
+  // консультацию, если приложение закрыли посреди записи.
+  // Журнал совместного теста 4sell — Меню → «Диагностика 4sell».
+  DiagLog.instance.load();
+  RecordingUploadQueue.instance.restore().then(
+      (_) => CallRecordingService.instance.recoverInterruptedSession());
+
   // Значок количества товаров у корзины в нижнем меню.
   CartBadge.refresh();
 
@@ -28,5 +40,10 @@ void main() async {
     theme: darkTheme,
     initialRoute: '/',
     routes: routes,
+    // Этап консультации при возврате на экран кнопкой «Назад».
+    navigatorObservers: [recordingRouteObserver],
+    navigatorKey: appNavigatorKey,
+    // Кнопка подсказок 4sell поверх всех экранов, пока идёт запись.
+    builder: (context, child) => FsAssistHost(child: child),
   ));
 }

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:centrkrasok/customer/models/customer_model.dart';
+import 'package:centrkrasok/cart/cart_local_store.dart';
 
 /// Хранит список клиентов, с которыми работал менеджер, и текущего
 /// активного клиента — по аналогии с мультикорзиной (HL-блок Multibaskets
@@ -36,6 +37,14 @@ class CustomerStorage {
   static Future<String?> currentManagerName() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getString('user_name');
+  }
+
+  /// ID текущей корзины (локальная мультикорзина) — к ней относится запись
+  /// разговора 4sell. null — корзина ещё не выбрана.
+  static Future<String?> getActiveCartId() async {
+    final cart = await CartLocalStore.loadCurrent();
+    final id = cart?.id;
+    return (id == null || id.isEmpty) ? null : id;
   }
 
   /// Список всех клиентов, выбранных/созданных текущим менеджером.

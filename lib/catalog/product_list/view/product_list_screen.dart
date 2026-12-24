@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:centrkrasok/common/call_recording_service.dart';
+import 'package:centrkrasok/recording/recording_stage_aware.dart';
 import 'package:centrkrasok/repositories/products/products.dart';
 import 'package:centrkrasok/catalog/category/view/category_screen.dart';
 
@@ -16,7 +18,12 @@ class ProductListScreen extends StatefulWidget {
   State<ProductListScreen> createState() => _ProductListScreenState();
 }
 
-class _ProductListScreenState extends State<ProductListScreen> {
+class _ProductListScreenState extends State<ProductListScreen>
+    with RecordingStageAware<ProductListScreen> {
+  /// Этап консультации 4sell для этого экрана.
+  @override
+  String get recordingStage => CallRecordingService.stageCatalog;
+
   final _repository = ProductsRepository(dio: Dio());
   List<Section> _sections = [];
 
