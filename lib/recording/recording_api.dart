@@ -30,7 +30,7 @@ class FsResponse {
       '${body['errors'] != null ? ' ${jsonEncode(body['errors'])}' : ''}';
 }
 
-/// Клиент API 4sell через прокси prons.kz.
+/// Клиент API 4sell «Свет» v1 через прокси prons.kz.
 ///
 /// Операции 1:1 повторяют openapi.json 4sell:
 ///   open     — POST /consultations
@@ -215,6 +215,8 @@ class RecordingApi {
       'status': b['status'],
       'acknowledged_cursor': b['acknowledged_cursor'],
       if (r.code != null) 'error_code': r.code,
+      // Какие поля 4sell счёл ошибочными — только имена, без текстов и значений.
+      if (b['errors'] is Map) 'error_fields': (b['errors'] as Map).keys.map((k) => k.toString()).toList(),
       if (b['next_missing_event_seq'] != null) 'next_missing_event_seq': b['next_missing_event_seq'],
       if (b['field_versions_match'] != null) 'field_versions_match': b['field_versions_match'],
     });
@@ -244,6 +246,7 @@ class RecordingApi {
                       'base_field_version': c['base_field_version'],
                       'disposition': c['disposition'],
                       'evidence_chunk_ids': c['evidence_chunk_ids'],
+                      if (c['review_of_proposal_id'] != null) 'review_of_proposal_id': c['review_of_proposal_id'],
                     })
                 .toList()
             : null,

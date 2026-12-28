@@ -87,4 +87,14 @@ void main() {
     expect(p(['Стены'], null).onlyRemoves, isFalse);
     expect(p(['Окна'], ['Стены']).onlyRemoves, isFalse);
   });
+
+  test('К7: отмена непринятой карточки показывает, что убираем', () {
+    final p = FsProposal(
+        field: 'inside_paint_items', proposalId: 'p2', value: null, oldValue: const [],
+        baseVersion: 1, disposition: 'needs_confirmation', hidden: false,
+        reviewOf: 'p1', reviewedValue: const ['Стены']);
+    expect(p.onlyRemoves, isTrue);
+    expect(p.clears, isTrue);
+    expect(p.removed, ['Стены']);
+  });
 }

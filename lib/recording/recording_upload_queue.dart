@@ -93,7 +93,9 @@ class RecordingUploadQueue {
   static final RecordingUploadQueue instance = RecordingUploadQueue._();
 
   static const _baseRetry = Duration(seconds: 5);
-  static const _maxRetry = Duration(minutes: 5);
+  /// Потолок паузы между повторами. Было 5 минут: после возврата сети
+  /// хвост записи мог ждать до 5 минут (Р4, 25.12) — теперь не больше 30 с.
+  static const _maxRetry = Duration(seconds: 30);
   static const _keepFailed = Duration(days: 7);
 
   final _api = RecordingApi();
@@ -213,6 +215,12 @@ class RecordingUploadQueue {
     lane.retryTimer = Timer(delay > _maxRetry ? _maxRetry : delay, _processNext);
   }
 
+  /// Связь с 4sell подтвердилась (например, прошёл опрос результатов):
+  /// если какая-то полоса ждёт повтора — отправляем сразу.
+  void networkBack() {
+    if (_lanes.any((l) => l.failures > 0) && _queue.any((j) => !j.failed)) kick();
+  }
+
   /// Принудительно попробовать сейчас (например, появилась сеть).
   void kick() {
     for (final l in _lanes) {
@@ -330,6 +338,14 @@ class RecordingUploadQueue {
         }
         _queue.remove(job);
         lane.failures = 0;
+        // Связь есть — другая полоса не должна досиживать свою паузу.
+        for (final other in _lanes) {
+          if (!identical(other, lane) && other.failures > 0) {
+            other.failures = 0;
+            other.retryTimer?.cancel();
+            again = true;
+          }
+        }
         if (_lanes.every((l) => l.failures == 0)) link.value = FsLink.ok;
         await _persist();
         try {
