@@ -52,6 +52,7 @@ class FsExtra {
     required this.name,
     required this.phone,
     required this.designer,
+    this.designerChosen = true,
     this.setName,
     this.setPhone,
     this.setDesigner,
@@ -59,6 +60,9 @@ class FsExtra {
   final String name;
   final String phone;
   final bool designer;
+  /// Менеджер сам выбрал тип контакта. Пока нет — в 4sell не отправляем:
+  /// вариант по умолчанию не должен становиться «ручной правкой».
+  final bool designerChosen;
   final void Function(String v)? setName;
   final void Function(String v)? setPhone;
   final void Function(bool designer)? setDesigner;
@@ -181,7 +185,7 @@ List<_Binding> _buildBindings() {
   final b = <_Binding>[
     _Binding(
       'contact_type',
-      read: (d, x) => _norm('contact_type', x.designer ? 'Дизайнер' : 'Клиенты'),
+      read: (d, x) => x.designerChosen ? _norm('contact_type', x.designer ? 'Дизайнер' : 'Клиенты') : null,
       write: (d, x, v) {
         if (x.setDesigner == null) return false;
         if (v == null) return true; // тип контакта всегда выбран — очищать нечего

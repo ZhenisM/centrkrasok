@@ -57,12 +57,14 @@ class _NewCustomerSheetState extends State<NewCustomerSheet> {
           ? KzPhone.e164(_phoneController.text)
           : _phoneController.text,
       designer: _type == CustomerType.designer,
+      designerChosen: _typeChosen,
       setName: (v) => _nameController.text = v,
       setPhone: (v) {
         final digits = KzPhone.national(v);
         _phoneController.text = digits.length == 10 ? KzPhone.format(digits) : v;
       },
       setDesigner: (d) {
+        _typeChosen = true;
         if (mounted) setState(() => _type = d ? CustomerType.designer : CustomerType.client);
       },
     ),
@@ -72,6 +74,8 @@ class _NewCustomerSheetState extends State<NewCustomerSheet> {
   final _cartApiService = CartApiService(dio: Dio());
 
   CustomerType _type     = CustomerType.client;
+  /// Тип контакта выбран менеджером (а не стоит по умолчанию).
+  bool _typeChosen = false;
   bool         _loading  = false;
   String?      _error;
 
@@ -410,12 +414,12 @@ class _NewCustomerSheetState extends State<NewCustomerSheet> {
               Expanded(child: _RadioChip(
                 label: 'Клиент',
                 selected: _type == CustomerType.client,
-                onTap: () => setState(() => _type = CustomerType.client),
+                onTap: () => setState(() { _type = CustomerType.client; _typeChosen = true; }),
               )),
               Expanded(child: _RadioChip(
                 label: 'Дизайнер',
                 selected: _type == CustomerType.designer,
-                onTap: () => setState(() => _type = CustomerType.designer),
+                onTap: () => setState(() { _type = CustomerType.designer; _typeChosen = true; }),
               )),
             ]),
           ),

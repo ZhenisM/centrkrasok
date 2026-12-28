@@ -8,6 +8,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeApi extends RecordingApi {
   final acks = <int>[];
+  /// Сколько итогов было сохранено на устройстве к моменту каждого ACK.
+  final finalsAtAck = <int>[];
   final polls = <int>[];
 
   @override
@@ -38,6 +40,7 @@ class _FakeApi extends RecordingApi {
   Future<FsResponse> ack(
       {required String token, required String consultationId, required int cursor, Map<String, dynamic>? diag}) async {
     acks.add(cursor);
+    finalsAtAck.add(ConsultationResults.instance.finals.value.length);
     return FsResponse(200, {'acknowledged_cursor': cursor});
   }
 }
@@ -63,5 +66,25 @@ void main() {
     expect(api.acks, contains(3));
     expect(api.polls, contains(3)); // проверили, что новых результатов нет
     expect(r.isWatching('c-final'), isFalse);
+    // Итог сохранён на устройстве ДО подтверждения ACK.
+    expect(api.finalsAtAck.first, 1);
+    expect(r.finals.value.first.resultId, 'r-final');
+    // После «повторного открытия» итог поднимается из памяти устройства.
+    r.finals.value = const [];
+    await r.loadFinals();
+    expect(r.finals.value.single.cid, 'c-final');
+    expect(r.finals.value.single.resultVersion, 3);
+  });
+
+  test('карточка отмены выбора', () {
+    FsProposal p(Object? value, Object? old) => FsProposal(
+        field: 'inside_paint_items', proposalId: 'p', value: value, oldValue: old,
+        baseVersion: 1, disposition: 'needs_confirmation', hidden: false);
+    expect(p(null, ['Стены']).onlyRemoves, isTrue);
+    expect(p(null, ['Стены']).removed, ['Стены']);
+    expect(p(['Пол'], ['Стены', 'Пол']).removed, ['Стены']);
+    expect(p(['Пол'], ['Стены', 'Пол']).onlyRemoves, isTrue);
+    expect(p(['Стены'], null).onlyRemoves, isFalse);
+    expect(p(['Окна'], ['Стены']).onlyRemoves, isFalse);
   });
 }

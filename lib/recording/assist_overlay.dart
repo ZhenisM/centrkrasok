@@ -449,11 +449,26 @@ class _ProposalCard extends StatelessWidget {
             style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
           ),
           const SizedBox(height: 2),
+          if (p.onlyRemoves) ...[
+            // Отмена выбора: показываем, ЧТО будет убрано, а не «—».
+            Text(
+              p.removed.isNotEmpty
+                  ? 'Убрать выбор: ${p.removed.join(', ')}'
+                  : (p.oldValue != null ? 'Убрать выбор: ${fsDisplay(p.oldValue)}' : 'Убрать выбор'),
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFFC62828)),
+            ),
+            Text(
+              p.clears ? 'Поле станет пустым' : 'Останется: ${fsDisplay(p.value)}',
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            ),
+            if (p.protectedField)
+              Text('Сейчас введено вручную', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+          ] else
           Text(
             fsDisplay(p.value),
             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
           ),
-          if (p.oldValue != null)
+          if (p.oldValue != null && !p.onlyRemoves)
             Text(
               p.protectedField
                   ? 'Сейчас: ${fsDisplay(p.oldValue)} (введено вручную)'

@@ -71,6 +71,80 @@ class FsProposal {
   final bool protectedField;
 
   String get title => fsFieldByKey[field]?.title ?? field;
+
+  /// 4sell предлагает отменить выбор (proposed_value: null или пустой список).
+  bool get clears => value == null || (value is List && (value as List).isEmpty);
+
+  /// Варианты, которые предложение убирает из текущего выбора (для
+  /// множественных полей: было «Стены, Пол» → стало «Пол»).
+  List<String> get removed {
+    final old = oldValue;
+    if (old is! List) return const [];
+    final now = value is List ? (value as List).map((e) => e.toString()).toSet() : <String>{};
+    return [for (final o in old) if (!now.contains(o.toString())) o.toString()];
+  }
+
+  /// Предложение только убирает варианты, ничего не добавляя.
+  bool get onlyRemoves {
+    final old = oldValue;
+    if (clears) return true;
+    if (old is! List || value is! List) return false;
+    final oldSet = old.map((e) => e.toString()).toSet();
+    return (value as List).every((e) => oldSet.contains(e.toString())) && removed.isNotEmpty;
+  }
+}
+
+/// Итоговый результат консультации, сохранённый на устройстве до ACK.
+/// Виден в «Диагностике 4sell» и после повторного открытия приложения.
+class FsFinal {
+  FsFinal({
+    required this.cid,
+    required this.status,
+    required this.resultId,
+    required this.resultVersion,
+    required this.savedAt,
+    required this.hints,
+    required this.fields,
+  });
+  final String cid;
+  final String? status;
+  final String resultId;
+  final int? resultVersion;
+  final DateTime savedAt;
+  /// Коды подсказок в финале (по API — пустой список).
+  final List<String> hints;
+  /// review_state.fields без значений: поле → версия, источник, disposition.
+  final Map<String, Map<String, dynamic>> fields;
+  bool restoredLogged = false;
+
+  Map<String, dynamic> toJson() => {
+        'cid': cid,
+        'status': status,
+        'result_id': resultId,
+        'result_version': resultVersion,
+        'saved_at': savedAt.toUtc().toIso8601String(),
+        'hints': hints,
+        'fields': fields,
+        'restored_logged': restoredLogged,
+      };
+
+  static FsFinal? fromJson(Object? j) {
+    if (j is! Map) return null;
+    final at = DateTime.tryParse(j['saved_at']?.toString() ?? '');
+    if (at == null || j['cid'] == null) return null;
+    return FsFinal(
+      cid: j['cid'].toString(),
+      status: j['status']?.toString(),
+      resultId: j['result_id']?.toString() ?? '',
+      resultVersion: (j['result_version'] as num?)?.toInt(),
+      savedAt: at,
+      hints: ((j['hints'] as List?) ?? const []).map((e) => e.toString()).toList(),
+      fields: {
+        for (final e in ((j['fields'] as Map?) ?? const {}).entries)
+          if (e.value is Map) e.key.toString(): (e.value as Map).cast<String, dynamic>(),
+      },
+    )..restoredLogged = j['restored_logged'] == true;
+  }
 }
 
 /// Поле, заполненное автоматически, — для прозрачности в панели.
@@ -126,6 +200,9 @@ class ConsultationResults {
   final ValueNotifier<String?> status = ValueNotifier(null);
   /// Время последнего успешного ответа 4sell на опрос.
   final ValueNotifier<DateTime?> lastPollOk = ValueNotifier(null);
+
+  /// Итоги последних консультаций, сохранённые до ACK (новые сверху).
+  final ValueNotifier<List<FsFinal>> finals = ValueNotifier(const []);
 
   final Map<String, _Watch> _watches = {};
   final Map<String, int> _acked = {};
@@ -366,6 +443,13 @@ class ConsultationResults {
     if (results is List && results.isNotEmpty) {
       for (final res in results) {
         if (res is Map<String, dynamic>) _processResult(w, res);
+      }
+      // Итоговый результат сохраняем на устройстве ДО подтверждения (ACK) —
+      // даже если экран уже закрыт и на экран он не попал.
+      for (final res in results) {
+        if (res is Map<String, dynamic> && res['is_final'] == true) {
+          await _saveFinal(w, res, st, page['review_state'], page['next_cursor']);
+        }
       }
     }
     if (w.cid == _activeCid && _svc.isRecording.value) _applyReviewState(w.cid, page['review_state']);
@@ -641,6 +725,85 @@ class ConsultationResults {
     _setHints(hints.value.where((x) => x.code != h.code).toList(), 'manual',
         resultId: _hintResultId, resultVersion: _hintResultVersion);
     return true;
+  }
+
+  // ------------------------------------------------------------------
+  // Итоги консультаций (is_final) — хранятся на устройстве
+  // ------------------------------------------------------------------
+
+  static const _finalsKey = 'fs_finals';
+  static const _finalsKeep = 20;
+
+  Future<void> _saveFinal(_Watch w, Map<String, dynamic> res, String? st, Object? review, Object? cursor) async {
+    final fields = <String, Map<String, dynamic>>{};
+    final rf = review is Map ? review['fields'] : null;
+    if (rf is Map) {
+      for (final e in rf.entries) {
+        final v = e.value;
+        if (v is! Map) continue;
+        fields[e.key.toString()] = {
+          'field_version': v['field_version'],
+          'source': v['source'],
+          'disposition': v['disposition'],
+        };
+      }
+    }
+    final f = FsFinal(
+      cid: w.cid,
+      status: st,
+      resultId: res['result_id']?.toString() ?? '',
+      resultVersion: (res['result_version'] as num?)?.toInt(),
+      savedAt: DateTime.now(),
+      hints: [
+        for (final h in (res['hints'] as List?) ?? const [])
+          if (h is Map && h['code'] != null) h['code'].toString(),
+      ],
+      fields: fields,
+    );
+    finals.value = [f, ...finals.value.where((x) => x.cid != w.cid)].take(_finalsKeep).toList();
+    await _persistFinals();
+    DiagLog.instance.log('final_saved', w.cid, {
+      'status': st,
+      'result_id': f.resultId,
+      'result_version': f.resultVersion,
+      'hints': f.hints,
+      'fields': fields.length,
+      'cursor_to_ack': cursor,
+    });
+  }
+
+  Future<void> _persistFinals() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_finalsKey, jsonEncode(finals.value.map((f) => f.toJson()).toList()));
+  }
+
+  /// При старте приложения: поднять сохранённые итоги. Первое восстановление
+  /// каждого итога пишется в журнал его консультации (final_restored).
+  Future<void> loadFinals() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_finalsKey);
+    if (raw == null) return;
+    try {
+      final list = (jsonDecode(raw) as List).map(FsFinal.fromJson).whereType<FsFinal>().toList();
+      var changed = false;
+      for (final f in list) {
+        if (f.restoredLogged) continue;
+        f.restoredLogged = true;
+        changed = true;
+        DiagLog.instance.log('final_restored', f.cid, {
+          'status': f.status,
+          'result_id': f.resultId,
+          'result_version': f.resultVersion,
+          'saved_at': f.savedAt.toUtc().toIso8601String(),
+          'hints': f.hints,
+          'fields': f.fields.length,
+        });
+      }
+      finals.value = list;
+      if (changed) await _persistFinals();
+    } catch (e) {
+      debugPrint('4sell finals: $e');
+    }
   }
 
   // ------------------------------------------------------------------

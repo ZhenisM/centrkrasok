@@ -12,7 +12,8 @@ PfObject obj(String key) => pfObjects.firstWhere((o) => o.key == key);
 
 String id(String field, String label) => pfOptionId(field, label)!;
 
-FsExtra extra({bool designer = false}) => FsExtra(name: 'Иван', phone: '+77001234567', designer: designer);
+FsExtra extra({bool designer = false, bool chosen = true}) =>
+    FsExtra(name: 'Иван', phone: '+77001234567', designer: designer, designerChosen: chosen);
 
 void main() {
   group('справочники', () {
@@ -131,6 +132,8 @@ void main() {
       expect(snap['source_material_ceiling'], ['МДФ/ДСП/ДВП/']);
       expect(snap['contact_type'], 'Клиенты');
       expect(fsSnapshot(d, extra(designer: true))['contact_type'], 'Дизайнер');
+      // Тип по умолчанию, не выбранный менеджером, в 4sell не уходит.
+      expect(fsSnapshot(d, extra(chosen: false))['contact_type'], isNull);
     });
 
     test('скрытое поле в снимке — null', () {
